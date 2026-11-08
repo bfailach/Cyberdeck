@@ -1,8 +1,12 @@
 // Interface sound effects, synthesized with WebAudio.
-// Aimed at a "netrunner HUD" feel rather than arcade beeps: short filtered-noise ticks, soft sine
-// blips, sub-bass thumps, band-pass data sweeps and stuttering glitches, with light saturation.
+// Direction: serious, dark, cinematic. No melody, no bit-crushing, no bright chirps.
+// Built from muffled mechanical clicks, low filtered-noise swells, metallic resonances
+// (high-Q noise at inharmonic frequencies, so they read as material rather than notes),
+// warm sub-bass and a dark reverb tail.
 
 export function createSfx(ctx, out, clock = () => ctx.currentTime) {
+  const now = clock;
+
   const noiseBuf = (() => {
     const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = b.getChannelData(0);
@@ -10,19 +14,19 @@ export function createSfx(ctx, out, clock = () => ctx.currentTime) {
     return b;
   })();
 
-  // Gentle saturation for grit.
-  const shaper = ctx.createWaveShaper();
-  shaper.curve = (() => {
+  // Gentle warmth on the low end.
+  const warm = ctx.createWaveShaper();
+  warm.curve = (() => {
     const n = 1024; const c = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 2.2) / Math.tanh(2.2); }
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 1.6) / Math.tanh(1.6); }
     return c;
   })();
-  shaper.connect(out);
+  warm.connect(out);
 
-  // Short metallic room for tails.
+  // Dark, fairly long room.
   const verb = ctx.createConvolver();
   verb.buffer = (() => {
-    const len = Math.floor(ctx.sampleRate * 0.6);
+    const len = Math.floor(ctx.sampleRate * 1.6);
     const b = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const d = b.getChannelData(ch);
@@ -30,141 +34,136 @@ export function createSfx(ctx, out, clock = () => ctx.currentTime) {
     }
     return b;
   })();
-  const verbGain = ctx.createGain(); verbGain.gain.value = 0.18;
-  verb.connect(verbGain).connect(out);
+  const verbTone = ctx.createBiquadFilter(); verbTone.type = 'lowpass'; verbTone.frequency.value = 2600;
+  const verbGain = ctx.createGain(); verbGain.gain.value = 0.3;
+  verb.connect(verbTone).connect(verbGain).connect(out);
 
-  const now = clock;
-
-  function env(g, t, peak, attack, decay) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(peak, t + attack);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  function route(node, { pan = 0, wet = 0, toWarm = false }) {
+    let last = node;
+    if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; last.connect(p); last = p; }
+    last.connect(toWarm ? warm : out);
+    if (wet) { const w = ctx.createGain(); w.gain.value = wet; last.connect(w).connect(verb); }
   }
 
-  /** Band-passed noise burst. */
-  function noise({ at = 0, dur = 0.03, freq = 4000, q = 1.5, vol = 0.2, type = 'bandpass', sweepTo = null, wet = false }) {
+  function shape(g, t, vol, attack, dur) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + dur);
+  }
+
+  /** Filtered noise with envelope and optional sweep. */
+  function noise({ at = 0, dur = 0.03, attack = 0.002, freq = 1500, to = null, q = 0.8, type = 'lowpass', vol = 0.2, pan = 0, wet = 0 }) {
     const t = now() + at;
     const src = ctx.createBufferSource(); src.buffer = noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
-    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
-    const g = ctx.createGain(); env(g, t, vol, 0.002, dur);
-    src.connect(f).connect(g).connect(shaper);
-    if (wet) g.connect(verb);
-    src.start(t, Math.random()); src.stop(t + dur + 0.05);
+    const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + attack + dur);
+    const g = ctx.createGain(); shape(g, t, vol, attack, dur);
+    src.connect(f).connect(g);
+    route(g, { pan, wet });
+    src.start(t, Math.random() * 0.8); src.stop(t + attack + dur + 0.05);
   }
 
-  /** Soft oscillator blip. */
-  function blip({ at = 0, freq = 2000, to = null, dur = 0.05, vol = 0.1, type = 'sine', wet = false }) {
-    const t = now() + at;
-    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-    const g = ctx.createGain(); env(g, t, vol, 0.003, dur);
-    o.connect(g).connect(shaper);
-    if (wet) g.connect(verb);
-    o.start(t); o.stop(t + dur + 0.05);
-  }
-
-  /** Sub-bass thump. */
-  function thump({ at = 0, from = 140, to = 45, dur = 0.25, vol = 0.45 }) {
+  /** Sub-bass body through the warm saturator. */
+  function sub({ at = 0, from = 90, to = 40, dur = 0.25, attack = 0.005, vol = 0.4 }) {
     const t = now() + at;
     const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + dur * 0.6);
-    const g = ctx.createGain(); env(g, t, vol, 0.004, dur);
-    o.connect(g).connect(out);
-    o.start(t); o.stop(t + dur + 0.05);
+    o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + dur * 0.8);
+    const g = ctx.createGain(); shape(g, t, vol, attack, dur);
+    o.connect(g);
+    route(g, { toWarm: true });
+    o.start(t); o.stop(t + attack + dur + 0.05);
   }
 
-  /** Stuttering glitch: several tiny gated noise/tone slices. */
-  function glitch({ at = 0, slices = 5, spacing = 0.028, base = 900, vol = 0.14 }) {
-    for (let i = 0; i < slices; i++) {
-      const f = base * (0.6 + Math.random() * 1.6);
-      if (i % 2) noise({ at: at + i * spacing, dur: 0.018, freq: f * 3, q: 4, vol });
-      else blip({ at: at + i * spacing, freq: f, dur: 0.018, vol: vol * 0.7, type: 'square' });
-    }
+  /** Metallic resonance: noise excites a few high-Q band-passes at inharmonic frequencies. */
+  function metal({ at = 0, base = 620, dur = 0.25, vol = 0.12, wet = 0.4, pan = 0 }) {
+    [1, 1.47, 2.09, 2.83].forEach((r, i) => {
+      noise({ at, dur: dur * (1 - i * 0.18), attack: 0.002, freq: base * r, q: 38, type: 'bandpass', vol: vol * (1 - i * 0.2) * 3.2, pan, wet });
+    });
   }
 
-  /** Quick digital chatter: random soft blips like data being read. */
-  function chatter({ at = 0, count = 6, spacing = 0.022, vol = 0.05 }) {
-    for (let i = 0; i < count; i++) {
-      blip({ at: at + i * spacing, freq: 1800 + Math.random() * 2600, dur: 0.012, vol });
-    }
+  /** Muffled mechanical click. */
+  function clunk({ at = 0, vol = 0.3, freq = 1100 }) {
+    noise({ at, dur: 0.028, freq, q: 1.2, vol });
+    noise({ at, dur: 0.008, freq: 3200, q: 0.7, vol: vol * 0.25 });
   }
 
   return {
-    // Cursor moves onto a cell or menu option: tiny high tick.
+    // Cursor moves: soft, dark tick.
     hover() {
-      noise({ dur: 0.012, freq: 6500, q: 3, vol: 0.12 });
-      blip({ freq: 3300, dur: 0.015, vol: 0.025 });
+      noise({ dur: 0.007, freq: 2400, q: 1, vol: 0.13 });
     },
-    // Code picked: tactile click + low thump + data chirp.
+    // Code picked: mechanical clunk with weight and a faint metallic ring.
     select() {
-      noise({ dur: 0.02, freq: 3000, q: 1.2, vol: 0.28 });
-      thump({ from: 180, to: 70, dur: 0.12, vol: 0.32 });
-      blip({ at: 0.015, freq: 1400, to: 2600, dur: 0.05, vol: 0.06, wet: true });
-      chatter({ at: 0.03, count: 3, vol: 0.03 });
+      clunk({ vol: 0.34 });
+      sub({ from: 95, to: 48, dur: 0.14, vol: 0.34 });
+      metal({ at: 0.004, base: 780, dur: 0.14, vol: 0.035, wet: 0.25 });
     },
-    // Not allowed: short low buzz with a stutter.
+    // Not allowed: dull, muffled double knock.
     denied() {
-      blip({ freq: 95, dur: 0.14, vol: 0.18, type: 'sawtooth' });
-      noise({ dur: 0.06, freq: 500, q: 2, vol: 0.12 });
-      noise({ at: 0.07, dur: 0.05, freq: 420, q: 2, vol: 0.1 });
+      noise({ dur: 0.06, freq: 260, q: 1, vol: 0.32 });
+      sub({ from: 62, to: 44, dur: 0.1, vol: 0.3 });
+      noise({ at: 0.1, dur: 0.06, freq: 230, q: 1, vol: 0.26 });
+      sub({ at: 0.1, from: 58, to: 40, dur: 0.1, vol: 0.24 });
     },
-    // Daemon installed: rising band-pass data sweep + soft confirmation tones.
+    // Daemon installed: low airy swell that locks in with a metallic latch.
     upload() {
-      noise({ dur: 0.32, freq: 700, sweepTo: 6000, q: 6, vol: 0.16, wet: true });
-      chatter({ at: 0.05, count: 8, spacing: 0.025, vol: 0.035 });
-      blip({ at: 0.22, freq: 1318, dur: 0.18, vol: 0.06, wet: true });
-      blip({ at: 0.28, freq: 1975, dur: 0.24, vol: 0.05, wet: true });
+      noise({ dur: 0.3, attack: 0.18, freq: 280, to: 2600, q: 2.2, type: 'bandpass', vol: 0.16, wet: 0.45 });
+      clunk({ at: 0.42, vol: 0.28, freq: 900 });
+      metal({ at: 0.42, base: 540, dur: 0.45, vol: 0.05, wet: 0.5 });
+      sub({ at: 0.42, from: 70, to: 42, dur: 0.35, vol: 0.34 });
     },
-    // Daemon can no longer fit: glitch stutter + falling tone.
+    // Daemon lost: signal drops out and powers down.
     daemonFail() {
-      glitch({ slices: 6, base: 700, vol: 0.13 });
-      blip({ at: 0.04, freq: 520, to: 140, dur: 0.3, vol: 0.09, type: 'sawtooth' });
-      thump({ at: 0.02, from: 90, to: 40, dur: 0.25, vol: 0.25 });
+      [0, 0.06, 0.13].forEach((a, i) => noise({ at: a, dur: 0.04, freq: 700 - i * 150, q: 1.5, vol: 0.2 - i * 0.04 }));
+      noise({ at: 0.05, dur: 0.6, freq: 1400, to: 70, q: 1.8, vol: 0.16, wet: 0.3 });
+      sub({ at: 0.03, from: 70, to: 26, dur: 0.6, vol: 0.38 });
     },
-    // Breach complete: sub boom, airy rise and a soft synth chord.
+    // Breach complete: deep swell rising into a heavy lock with a long dark tail.
     success() {
-      thump({ from: 120, to: 38, dur: 0.6, vol: 0.5 });
-      noise({ dur: 0.7, freq: 400, sweepTo: 8000, q: 1.5, vol: 0.1, wet: true });
-      [659, 988, 1318].forEach((f, i) => blip({ at: 0.18 + i * 0.07, freq: f, dur: 0.6, vol: 0.05, type: 'triangle', wet: true }));
-      chatter({ at: 0.05, count: 10, spacing: 0.03, vol: 0.03 });
+      sub({ from: 38, to: 55, dur: 0.75, attack: 0.35, vol: 0.38 });
+      noise({ dur: 0.45, attack: 0.4, freq: 200, to: 3500, q: 1.6, type: 'bandpass', vol: 0.15, wet: 0.5 });
+      clunk({ at: 0.8, vol: 0.36, freq: 950 });
+      sub({ at: 0.8, from: 85, to: 36, dur: 0.6, vol: 0.45 });
+      metal({ at: 0.8, base: 470, dur: 0.9, vol: 0.06, wet: 0.6 });
     },
-    // Breach failed: heavy glitch, distorted downward sweep.
+    // Breach failed: heavy low impact and a long collapsing rumble.
     fail() {
-      glitch({ slices: 9, spacing: 0.03, base: 500, vol: 0.16 });
-      blip({ freq: 300, to: 55, dur: 0.7, vol: 0.14, type: 'sawtooth' });
-      thump({ at: 0.05, from: 80, to: 30, dur: 0.6, vol: 0.45 });
-      noise({ at: 0.1, dur: 0.5, freq: 2000, sweepTo: 200, q: 1, vol: 0.12, type: 'lowpass' });
+      noise({ dur: 0.12, freq: 900, q: 1, vol: 0.38 });
+      sub({ from: 75, to: 22, dur: 1.1, vol: 0.5 });
+      noise({ at: 0.04, dur: 1.2, freq: 900, to: 50, q: 2.5, vol: 0.2, wet: 0.45 });
+      metal({ at: 0.02, base: 330, dur: 0.6, vol: 0.04, wet: 0.6 });
     },
-    // Last 10 seconds: muted clock tick.
+    // Last 10 seconds: low, restrained clock tick.
     tick() {
-      noise({ dur: 0.015, freq: 2200, q: 6, vol: 0.12 });
-      blip({ freq: 880, dur: 0.03, vol: 0.04 });
+      noise({ dur: 0.012, freq: 1100, q: 2, type: 'bandpass', vol: 0.22 });
+      sub({ from: 70, to: 55, dur: 0.05, vol: 0.14 });
     },
-    // Hint / undo: short scanning chirp.
+    // Hint / undo: a slow dark scan sweeping across the stereo field.
     assist() {
-      chatter({ count: 5, spacing: 0.03, vol: 0.05 });
-      blip({ at: 0.12, freq: 1600, to: 2400, dur: 0.12, vol: 0.06, wet: true });
+      for (let i = 0; i < 6; i++) {
+        noise({ at: i * 0.035, dur: 0.02, freq: 700 + i * 260, q: 4, type: 'bandpass', vol: 0.1, pan: -0.6 + i * 0.24, wet: 0.3 });
+      }
+      clunk({ at: 0.24, vol: 0.2, freq: 1000 });
     },
-    // Timer frozen: downward filtered whoosh with a glassy ping.
+    // Timer frozen: cold, low whoosh and a long hiss tail.
     freeze() {
-      noise({ dur: 0.6, freq: 9000, sweepTo: 300, q: 2, vol: 0.14, type: 'lowpass', wet: true });
-      blip({ freq: 3520, dur: 0.5, vol: 0.04, wet: true });
-      blip({ at: 0.05, freq: 2637, dur: 0.6, vol: 0.03, wet: true });
+      noise({ dur: 0.8, attack: 0.06, freq: 4000, to: 180, q: 1.6, vol: 0.2, wet: 0.55 });
+      sub({ from: 55, to: 35, dur: 0.6, vol: 0.24 });
+      metal({ at: 0.05, base: 900, dur: 0.7, vol: 0.025, wet: 0.7 });
     },
-    // Breach opens: connection handshake.
+    // Breach opens: heavy power-on with a falling sweep.
     start() {
-      noise({ dur: 0.25, freq: 5000, sweepTo: 600, q: 3, vol: 0.14 });
-      thump({ at: 0.05, from: 160, to: 45, dur: 0.4, vol: 0.4 });
-      chatter({ at: 0.1, count: 12, spacing: 0.02, vol: 0.035 });
-      glitch({ at: 0.32, slices: 3, base: 1500, vol: 0.07 });
+      sub({ from: 110, to: 32, dur: 0.6, vol: 0.48 });
+      noise({ dur: 0.5, freq: 3000, to: 120, q: 2, vol: 0.18, wet: 0.4 });
+      clunk({ at: 0.02, vol: 0.3, freq: 800 });
+      metal({ at: 0.02, base: 410, dur: 0.6, vol: 0.045, wet: 0.6 });
     },
-    // Perk unlocked: two-step confirm.
+    // Perk unlocked: firm latch with a low swell.
     buy() {
-      noise({ dur: 0.02, freq: 3500, vol: 0.2 });
-      blip({ freq: 988, dur: 0.12, vol: 0.07, type: 'triangle', wet: true });
-      blip({ at: 0.08, freq: 1480, dur: 0.22, vol: 0.07, type: 'triangle', wet: true });
-      thump({ from: 150, to: 60, dur: 0.15, vol: 0.25 });
+      clunk({ vol: 0.34, freq: 1000 });
+      sub({ from: 65, to: 45, dur: 0.4, attack: 0.02, vol: 0.36 });
+      metal({ base: 600, dur: 0.4, vol: 0.05, wet: 0.5 });
     },
   };
 }
