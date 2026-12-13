@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="cyberdeck icon">
-<rect width="1024" height="1024" rx="180" fill="#0D1016"/>
-<defs><path id="t" d="M33 -124 116 -593 241 -700H582L683 -579L665 -480H529L539 -537L501 -584H301L241 -533L176 -167L218 -116H418L473 -163L484 -220H620L599 -105L476 0H135Z"/>
-<clipPath id="a"><rect x="-500" y="-1200" width="2000" height="700"/></clipPath>
-<clipPath id="b"><rect x="-500" y="-478" width="2000" height="112"/></clipPath>
-<clipPath id="c"><rect x="-500" y="-344" width="2000" height="700"/></clipPath></defs>
-<g transform="translate(150 762) scale(0.95)">
-<use href="#t" fill="#FF2A3D" clip-path="url(#a)"/>
-<use href="#t" fill="#FF2A3D" clip-path="url(#b)" transform="translate(52 0)"/>
-<use href="#t" fill="#FF2A3D" clip-path="url(#c)"/>
-<rect x="560" y="-700" width="150" height="700" fill="#B9C2C6" transform="skewX(-12)"/>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="cyberdeck icon"><rect width="1024" height="1024" rx="180" fill="#0D1016"/><path fill="#FF2A3D" fill-rule="evenodd" d="M531.0 290.5 L739.2 224.5 L712.1 192.0 L399.1 192.0 L285.5 289.2 L270.7 373.0 L404.1 330.7 L451.4 290.5Z M679.9 331.8 L671.2 381.4 L788.2 381.4 L803.8 295.4 L746.3 226.5 L562.4 284.8 L641.9 284.8Z M269.3 384.6 L268.8 387.4 L380.0 417.6 L392.8 345.4Z M736.9 736.6 L755.1 636.9 L638.1 636.9 L628.3 687.7 L574.7 733.5 L384.9 733.5 L343.1 682.8 L389.0 424.4 L277.8 394.2 L220.2 720.1 L312.2 832.0 L625.1 832.0Z"/></svg>
