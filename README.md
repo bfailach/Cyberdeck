@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="src/assets/brand/cyberdeck-wordmark-light.svg">
-    <img src="src/assets/brand/cyberdeck-wordmark-dark.svg" alt="cyberdeck" width="420">
+    <img src="src/assets/brand/cyberdeck-wordmark-dark.svg" alt="cyberdeck" width="460">
   </picture>
 </p>
 
@@ -38,6 +38,7 @@ Cyberdeck reproduces the Breach Protocol interface and rules from Cyberpunk 2077
 - [Progression](#progression)
 - [Audio](#audio)
 - [Architecture](#architecture)
+- [Performance](#performance)
 - [Getting started](#getting-started)
 - [Testing](#testing)
 - [Deployment](#deployment)
@@ -87,10 +88,15 @@ Cyberdeck reproduces the Breach Protocol interface and rules from Cyberpunk 2077
 
 ## Scoring
 
-```
-subtotal = daemon points + time bonus + efficiency + all-daemons bonus + optimal-path bonus
-score    = round(subtotal × max(0, 1 − assists used × assist penalty))
-```
+$$
+\text{subtotal} = \sum_{d \in U} v_d \;+\; \mathbf{1}_{|U|>0}\left(5\,t_{\text{left}} + 50\,s_{\text{free}}\right) \;+\; \mathbf{1}_{U=D}\cdot 250 \;+\; \mathbf{1}_{U=D \,\wedge\, |P| \le |P^{*}|}\cdot 150
+$$
+
+$$
+\text{score} = \operatorname{round}\!\left(\text{subtotal}\cdot\max\left(0,\; 1 - 0.10\,a\right)\right)
+$$
+
+where $U$ is the set of uploaded daemons, $D$ all daemons, $v_d$ a daemon's value, $t_{\text{left}}$ the seconds remaining, $s_{\text{free}}$ the unused buffer slots, $|P|$ the player's selections, $|P^{*}|$ the solver's optimum and $a$ the number of assists used. Perks change several of these constants; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#10-scoring-model).
 
 | Component | Value |
 |---|---|
@@ -119,15 +125,31 @@ Ratings: one star for at least one daemon, two stars for all daemons, three star
 
 Buffer slack (slots beyond the planted solution) is one slot up to level 6 and zero afterwards. From level 15 a fourth daemon, ICEPICK, is added.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/difficulty-curve-dark.svg">
+  <img src="docs/figures/difficulty-curve-light.svg" alt="Difficulty curve" width="860">
+</picture>
+
 ## Progression
 
 **XP** is the sum of the best score recorded on each level. A replay adds XP only when it improves on that level's best, so repeated play of easy levels does not advance progression.
 
 **Netrunner level** is derived from total XP. The cumulative XP required for level *n* is:
 
-```
-XP(n) = 600 · (n − 1) + 10 · (n − 1)²
-```
+$$
+XP(n) = 600\,(n-1) + 10\,(n-1)^2
+$$
+
+Inverting it gives the level reached with $x$ XP, and the perk points earned:
+
+$$
+n(x) = 1 + \left\lfloor \frac{-600 + \sqrt{600^2 + 40\,x}}{20} \right\rfloor, \qquad \text{perk points} = n(x) - 1
+$$
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/xp-curve-dark.svg">
+  <img src="docs/figures/xp-curve-light.svg" alt="Netrunner XP curve" width="720">
+</picture>
 
 Each Netrunner level grants one perk point. Typical pacing: about 8 points after the first five levels, 16 at 13,000 XP, and about 41 at full mastery.
 
@@ -162,6 +184,52 @@ All audio is synthesized at runtime with the Web Audio API.
 
 The game is plain JavaScript (ES modules) bundled by Vite. It has no runtime framework and one runtime dependency (the Rajdhani font). The game rules are kept separate from the interface code, so they run and are tested in Node without a browser.
 
+Full diagrams (system context, screen navigation, daemon states, solver, audio graph, save schema, CI/CD) are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+
+```mermaid
+flowchart TB
+    subgraph UI[Presentation]
+        main[main.js<br/>screens · input · game loop]
+        css[ui/styles.css]
+    end
+    subgraph ENGINE[Engine · pure JS, no DOM]
+        breach[breach.js<br/>state machine]
+        generator[generator.js]
+        solver[solver.js]
+        rules[rules.js]
+        scoring[scoring.js]
+        levels[levels.js]
+        perks[perks.js]
+        rng[rng.js]
+    end
+    subgraph PLATFORM[Platform services]
+        storage[(storage.js<br/>localStorage)]
+        musicStore[(musicStore.js<br/>IndexedDB)]
+        audio[ui/audio.js · music.js · sfx.js<br/>Web Audio]
+    end
+    main --> breach & generator & levels & perks & rng
+    main --> storage & musicStore & audio
+    generator --> solver & rules & levels & rng
+    breach --> rules & solver & scoring & perks
+    solver --> rules
+    scoring --> perks
+```
+
+The breach itself is a small state machine:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Waiting: timer = first pick
+    [*] --> Running: timer = immediate
+    Waiting --> Running: first pick
+    Running --> Frozen: Freeze
+    Frozen --> Running: freeze ends
+    Running --> Running: pick · hint · undo
+    Running --> Finished: buffer full · time out · all daemons resolved · Esc
+    Finished --> [*]: score and stars
+```
+
 | Module | Responsibility |
 |---|---|
 | `src/engine/rules.js` | Active-line computation, selectable cells, daemon state (installed, pending, failed), end-of-breach detection |
@@ -178,6 +246,14 @@ The game is plain JavaScript (ES modules) bundled by Vite. It has no runtime fra
 
 **Puzzle generation.** For a given level and seed, the generator:
 
+```mermaid
+flowchart LR
+    A([level, seed]) --> B[Draw solution S] --> C[Cut daemons from S] --> D[Embed S on a legal path] --> E[Fill other cells] --> F[Solve]
+    F --> G{All daemons installable<br/>and optimum ≥ planted − 1?}
+    G -->|no| B
+    G -->|yes| H([Puzzle])
+```
+
 1. Draws a random solution string *S* whose length is the level's planted solution length.
 2. Cuts each daemon out of *S* at random offsets. The cuts together must cover the whole of *S*, every daemon must be distinct, and no daemon may be contained in another. Overlapping cuts produce sequences that chain into each other, as in the game.
 3. Embeds *S* along a random legal selection path (top row first, then alternating column and row) and fills the remaining cells with random codes from the level's alphabet.
@@ -185,11 +261,22 @@ The game is plain JavaScript (ES modules) bundled by Vite. It has no runtime fra
 
 Rejected candidates are regenerated, up to 200 attempts per puzzle.
 
-**Solver.** An iterative-deepening depth-first search over legal selection sequences. It finds the maximum achievable daemon value with the fewest selections. Branches are pruned as soon as the installed value plus every daemon that can still fit cannot reach the target. The same routine powers the in-game hint, which searches from the player's current position. Generation and verification take about 0.5 ms per puzzle at level 1 and about 3.5 ms at level 20 (Node 22, single thread).
+**Solver.** An iterative-deepening depth-first search over legal selection sequences. It finds the maximum achievable daemon value with the fewest selections. Branches are pruned as soon as the installed value plus every daemon that can still fit cannot reach the target. The same routine powers the in-game hint, which searches from the player's current position. Measured generation and verification costs are given under [Performance](#performance).
 
 **Rendering.** The interface is laid out on a fixed 1600×900 logical stage and scaled to the window, centered. Full-screen layers (backgrounds, the menu panel, scan lines, vignette) extend beyond the stage, so windows of any aspect ratio are covered without letterboxing. The desktop window opens at a 1600×900 content size and keeps 16:9 when resized.
 
 **Persistence.** Progress, best scores, perks and settings are stored in `localStorage` under `cyberdeck.save.v1`. Saves are per browser profile; the desktop application and each browser keep separate saves.
+
+## Performance
+
+Median cost of generating and verifying one puzzle, 300 seeds per level, Node 22 on a single thread: under 0.1 ms on levels 1–7, about 0.3–0.4 ms on levels 8–12, and about 1.7 ms on levels 13–20 (95th percentile under 4.5 ms). The jump at level 13 comes from the longer planted solution (8 selections), which deepens the solver's search.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/generation-time-dark.svg">
+  <img src="docs/figures/generation-time-light.svg" alt="Puzzle generation time per level" width="720">
+</picture>
+
+Reproduce the measurements and figures with `npm run bench` and `python3 scripts/figures.py` (requires matplotlib).
 
 ## Getting started
 
@@ -208,6 +295,8 @@ npm install
 | `npm run preview` | Serve the production build locally |
 | `npm run app` | Build and launch the Electron desktop application |
 | `npm test` | Run the engine test suite |
+| `npm run test:coverage` | Run the tests with a line, branch and function coverage report |
+| `npm run bench` | Benchmark puzzle generation at every level (writes `docs/figures/benchmark.json`) |
 
 `npm run app` first runs `scripts/ensure-electron.cjs`, which downloads the Electron runtime from the official GitHub releases if npm did not install it. Some npm and Node versions skip or interrupt Electron's own install step. On Windows the download uses PowerShell.
 
@@ -224,6 +313,24 @@ The engine is covered by tests that run with Node's built-in runner (`node --tes
 - scoring with perk modifiers;
 - the XP curve, perk requirements, and validation of old saves.
 
+**Latest run:** 16 of 16 tests pass in about 0.3 s. Engine coverage is 94.3% of lines, 86.3% of branches and 92.1% of functions.
+
+<p align="center">
+  <img src="docs/screenshots/test-results.webp" alt="npm run test:coverage output: 16 tests passing, 94.3% line coverage" width="720">
+</p>
+
+| Module | Lines | Branches | Functions |
+|---|---:|---:|---:|
+| `rules.js` | 100.0% | 100.0% | 100.0% |
+| `levels.js` | 100.0% | 94.7% | 100.0% |
+| `scoring.js` | 100.0% | 45.5% | 100.0% |
+| `generator.js` | 96.5% | 88.5% | 100.0% |
+| `perks.js` | 94.7% | 75.4% | 95.8% |
+| `breach.js` | 94.2% | 76.9% | 76.2% |
+| `rng.js` | 92.9% | 100.0% | 83.3% |
+| `solver.js` | 63.4% | 90.0% | 66.7% |
+| **All files** | **94.3%** | **86.3%** | **92.1%** |
+
 ## Deployment
 
 `.github/workflows/deploy-pages.yml` builds the project on every push to `main`. It runs the tests, produces the production build, and publishes `dist/` to GitHub Pages. A failing test blocks the deployment. The Vite build uses relative asset paths, so the same output works on the Pages subpath, on any static host, and inside the Electron application.
@@ -233,9 +340,9 @@ The engine is covered by tests that run with Node's built-in runner (`node --tes
 ```
 .github/workflows/   GitHub Pages build and deployment
 build/               Desktop application icons (png, ico, icns)
-docs/                Social preview image and README screenshots
+docs/                Architecture document, figures, screenshots, social preview
 electron/            Electron main process
-scripts/             Electron runtime installer
+scripts/             Electron runtime installer, benchmark, figure generation
 src/
   assets/brand/      Wordmark and application icon (SVG)
   engine/            Game rules, generator, solver, scoring, levels, perks
@@ -258,6 +365,6 @@ index.html           Application shell
 Created by Bryan Failach.
 
 - Soundtrack and sound effects: original, synthesized for this project.
-- Fonts: Rajdhani by Indian Type Foundry and Share Tech Mono by Carrois Type Design, both under the SIL Open Font License.
+- Fonts: Rajdhani by Indian Type Foundry and Chakra Petch by Cadson Demak (logo), both under the SIL Open Font License.
 
 Cyberdeck is a non-commercial fan project. It is not affiliated with or endorsed by CD PROJEKT RED. Cyberpunk 2077 is a trademark of CD PROJEKT S.A. No game assets are included; all interface artwork, icons, and audio in this repository are original.
