@@ -12,6 +12,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage test/*.test.js",
+    "bench": "node scripts/benchmark.mjs 300 > docs/figures/benchmark.json",
     "app": "node scripts/ensure-electron.cjs && vite build && electron .",
     "electron:install": "node scripts/ensure-electron.cjs"
   },
