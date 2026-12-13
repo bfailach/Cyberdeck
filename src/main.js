@@ -333,7 +333,7 @@ function renderCredits() {
         <small>Played from a file on this computer, chosen by the player. All rights belong to their respective owners.</small>` : ''}
       </div>
       <div class="cr-block"><span>FONTS</span><b>Rajdhani — Indian Type Foundry (SIL Open Font License)</b>
-        <b>Share Tech Mono — Carrois Type Design, used in the logo (SIL Open Font License)</b></div>
+        <b>Chakra Petch — Cadson Demak, used in the logo (SIL Open Font License)</b></div>
       <div class="cr-legal">Fan-made, non-commercial practice tool inspired by the Breach Protocol minigame in Cyberpunk 2077.
         Not affiliated with or endorsed by CD PROJEKT RED. Cyberpunk 2077 is a trademark of CD PROJEKT S.A.</div>
       <div class="menu-actions"><button class="cp-btn" id="crBack">BACK <kbd>ESC</kbd></button></div>
