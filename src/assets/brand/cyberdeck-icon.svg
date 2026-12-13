@@ -5,9 +5,9 @@
 <clipPath id="b"><rect x="-500" y="-478" width="2000" height="112"/></clipPath>
 <clipPath id="c"><rect x="-500" y="-344" width="2000" height="700"/></clipPath></defs>
 <g transform="translate(150 762) scale(0.95)">
-<use href="#t" fill="#FF2A3D" clip-path="url(#a)"/>
-<use href="#t" fill="#FF2A3D" clip-path="url(#b)" transform="translate(52 0)"/>
-<use href="#t" fill="#FF2A3D" clip-path="url(#c)"/>
+<use href="#t" fill="#F5E50B" clip-path="url(#a)"/>
+<use href="#t" fill="#F5E50B" clip-path="url(#b)" transform="translate(52 0)"/>
+<use href="#t" fill="#F5E50B" clip-path="url(#c)"/>
 <rect x="560" y="-700" width="150" height="700" fill="#B9C2C6" transform="skewX(-12)"/>
 </g>
 </svg>
